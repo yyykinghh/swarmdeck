@@ -315,9 +315,36 @@ export const zcodeAdapter: RunnerAdapter = {
       },
       done: handle.done.then((res) => {
         cleanupTmp();
+        let finalOutput = textChunks.join("\n").trim() || res.outputText;
+        // zcode 0.18+ `--json` 会输出多行美化 JSON（含 sessionId / response / usage），整体解析提取干净正文
+        const raw = (res.outputText || finalOutput).trim();
+        const firstBrace = raw.indexOf("{");
+        const lastBrace = raw.lastIndexOf("}");
+        if (firstBrace !== -1 && lastBrace > firstBrace) {
+          try {
+            const parsed = JSON.parse(raw.slice(firstBrace, lastBrace + 1)) as Record<string, unknown>;
+            const sid =
+              (typeof parsed.sessionId === "string" && parsed.sessionId) ||
+              (typeof parsed.session_id === "string" && parsed.session_id);
+            if (sid && sid !== capturedSessionId) {
+              capturedSessionId = sid;
+              ctx.onSessionId(sid);
+            }
+            const cleanText =
+              (typeof parsed.response === "string" && parsed.response) ||
+              (typeof parsed.result === "string" && parsed.result) ||
+              (typeof parsed.text === "string" && parsed.text) ||
+              (typeof parsed.content === "string" && parsed.content);
+            if (cleanText && cleanText.trim()) {
+              finalOutput = cleanText.trim();
+            }
+          } catch {
+            // 非完整 JSON 则保留原始输出
+          }
+        }
         return {
           ...res,
-          outputText: textChunks.join("\n").trim() || res.outputText,
+          outputText: finalOutput,
           sessionId: capturedSessionId,
         };
       }),

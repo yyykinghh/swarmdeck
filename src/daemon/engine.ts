@@ -55,6 +55,7 @@ export interface AddMembersInput {
   n?: number;
   forkFrom?: string;
   autoApprove?: boolean;
+  standby?: boolean;
   channels?: string[];
   owner?: string;
 }
@@ -556,13 +557,19 @@ export class SwarmEngine extends EventEmitter {
       created.push(member);
     }
 
-    // 将每个成员的 brief 作为公开帖发上消息板并自动唤醒成员
+    // 将每个成员的 brief 作为公开帖发上消息板：
+    // - standby=true（如待命 Verifier）：仅落盘供全员可见，不立刻烧一轮 Token，等被 @ 时自动唤醒；
+    // - 正常成员：immediateWake=true 跳过防抖立刻进入 working，避免 add 返回瞬间显示 waiting 引发误判；
+    // - onlyWakeTargets 仅唤醒新成员自己，避免 brief 正文里提到同事名字导致误唤醒他人。
     for (const member of created) {
       const postText = `@${member.name} ${member.brief || "请开始执行任务。"}`;
       await this.postMessage(swarmId, {
         sender: owner,
         text: postText,
         channel: member.channels[0] || "main",
+        skipWake: Boolean(input.standby),
+        immediateWake: !input.standby,
+        onlyWakeTargets: [member.name],
       });
     }
 
@@ -571,7 +578,14 @@ export class SwarmEngine extends EventEmitter {
 
   async postMessage(
     swarmId: string,
-    opts: { sender: string; text: string; channel?: string },
+    opts: {
+      sender: string;
+      text: string;
+      channel?: string;
+      skipWake?: boolean;
+      immediateWake?: boolean;
+      onlyWakeTargets?: string[];
+    },
   ): Promise<BoardMessage> {
     const session = this.requireSwarm(swarmId);
     const sender = opts.sender.trim() || "coordinator";
@@ -652,16 +666,23 @@ export class SwarmEngine extends EventEmitter {
     this.broadcast({ type: "message", swarmId, data: msg });
     this.notifyWaiters(session, msg);
 
-    // 解析并唤醒目标成员（通过防抖合批减少连续 @mention 重复唤醒）
-    const wakeTargets = resolveWakeTargets(sender, signals, session.members);
-    for (const targetName of wakeTargets) {
-      const target = session.members[targetName];
-      if (!target || target.status === "killed") continue;
-      if (target.status === "working") {
-        this.pendingWake.add(this.memberKey(swarmId, targetName));
-        this.appendLog(swarmId, targetName, "system", `[wake] 收到 #${msg.seq}，已加入本轮结束后待补跑队列。`);
-      } else {
-        this.scheduleWake(swarmId, targetName);
+    // 解析并唤醒目标成员（通过防抖合批减少连续 @mention 重复唤醒；add 首次启动走 immediateWake 立即进入 working）
+    if (!opts.skipWake) {
+      const resolvedTargets = resolveWakeTargets(sender, signals, session.members);
+      const wakeTargets = opts.onlyWakeTargets
+        ? resolvedTargets.filter((t) => opts.onlyWakeTargets!.includes(t))
+        : resolvedTargets;
+      for (const targetName of wakeTargets) {
+        const target = session.members[targetName];
+        if (!target || target.status === "killed") continue;
+        if (target.status === "working") {
+          this.pendingWake.add(this.memberKey(swarmId, targetName));
+          this.appendLog(swarmId, targetName, "system", `[wake] 收到 #${msg.seq}，已加入本轮结束后待补跑队列。`);
+        } else if (opts.immediateWake) {
+          this.wakeMember(swarmId, targetName);
+        } else {
+          this.scheduleWake(swarmId, targetName);
+        }
       }
     }
 

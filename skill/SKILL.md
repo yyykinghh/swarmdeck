@@ -29,10 +29,14 @@ swarmdeck init "<简短任务标题>" --goal "<一句话验收目标>" --json
   - 长任务：**先用你的写文件工具把 Brief 写到 `.swarmdeck/brief-<name>.txt`**，然后传 `--brief-file .swarmdeck/brief-<name>.txt`（Windows / macOS / Linux 100% 无转义报错！）。
 - 示例：
   ```bash
-  swarmdeck add ui --workspace share --role author --brief-file .swarmdeck/brief-ui.txt --json
-  swarmdeck add logic --workspace share --role author --brief-file .swarmdeck/brief-logic.txt --json
-  swarmdeck add verifier --workspace inherit --role verifier --brief-file .swarmdeck/brief-verifier.txt --json
+  swarmdeck add ui --workspace worktree --role author --brief-file .swarmdeck/brief-ui.txt --json
+  swarmdeck add logic --workspace worktree --role author --brief-file .swarmdeck/brief-logic.txt --json
+  # Verifier 强烈推荐加 --standby：0 Token 静默待命，等 Author 发 @verifier [done] 后自动唤醒验收
+  swarmdeck add verifier --workspace inherit --role verifier --standby --brief-file .swarmdeck/brief-verifier.txt --json
   ```
+- **工作区语义说明（切勿混淆）**：
+  - `--workspace worktree`（等同 `--workspace share`）：为每个 Author **单独创建独立的 Git Worktree 目录和分支**（`.swarmdeck/worktrees/<swarmId>/<name>`），不是共享主目录，防止并行写代码冲突；完成后由 Coordinator 依次 `swarmdeck merge <name>` 合回主目录。
+  - `--workspace inherit`：共用主工作区，适合 Verifier/只读调研员。若需在合并前验收 Author 的改动，Verifier 可直接执行 `swarmdeck diff <member> --patch` 或读取 `swarmdeck status --json` 中各 Author 的 `workspacePath` 目录。
 
 ### 第 3 步：先向用户亮出看板链接，再等待进度
 - 拿到 `board_url` 并加完首批成员后，**立刻回复用户**以下 3 点：

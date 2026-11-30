@@ -372,6 +372,11 @@ async function cmdAdd(args: ParsedArgs): Promise<void> {
     : undefined;
 
   const client = await ensureDaemon(true);
+  const rawWs = (getStringFlag(args.flags, "workspace") || "inherit").toLowerCase();
+  // 支持 --workspace worktree 作为 --workspace share 的直白别名，消除字面歧义
+  const workspaceMode = rawWs === "worktree" ? "share" : rawWs;
+  const standby = getBoolFlag(args.flags, "standby");
+
   const res = await client.request<{ members?: MemberRecord[]; member?: MemberRecord }>(
     "POST",
     `/api/swarms/${encodeURIComponent(swarmId)}/members`,
@@ -382,7 +387,8 @@ async function cmdAdd(args: ParsedArgs): Promise<void> {
       model: getStringFlag(args.flags, "model"),
       modelQuery: getStringFlag(args.flags, "model-query"),
       effort: getStringFlag(args.flags, "effort") as "low" | "medium" | "high" | undefined,
-      workspaceMode: getStringFlag(args.flags, "workspace") || "inherit",
+      workspaceMode,
+      standby,
       channels,
       group: getStringFlag(args.flags, "group"),
       role: getStringFlag(args.flags, "role"),
