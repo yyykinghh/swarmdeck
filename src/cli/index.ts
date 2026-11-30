@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { detectAllRunners } from "../daemon/runners/index.js";
 import { DaemonClient, ensureDaemon } from "../shared/client.js";
 import {
   getDaemonLogPath,
@@ -939,45 +940,15 @@ async function cmdDoctor(args: ParsedArgs): Promise<void> {
     entries = Array.isArray(res) ? res : res.runners ?? [];
     source = "daemon";
   } catch {
-    const specs = [
-      {
-        kind: "zcode",
-        displayName: "ZCode CLI",
-        command: process.env.SWARMDECK_ZCODE_BIN || "zcode",
-        notes: "支持 `zcode -p` 与 `--resume`；可用 SWARMDECK_ZCODE_BIN / SWARMDECK_ZCODE_MODEL_FLAG 覆盖",
-      },
-      {
-        kind: "claude",
-        displayName: "Claude Code CLI",
-        command: process.env.SWARMDECK_CLAUDE_BIN || "claude",
-        notes: "支持 `claude -p` 与 `--resume`；可用 SWARMDECK_CLAUDE_BIN 覆盖",
-      },
-      {
-        kind: "codex",
-        displayName: "Codex CLI",
-        command: process.env.SWARMDECK_CODEX_BIN || "codex",
-        notes: "支持 `codex exec`；可用 SWARMDECK_CODEX_BIN 覆盖",
-      },
-      {
-        kind: "deepseekharness",
-        displayName: "DeepSeek Harness (dsh)",
-        command: process.env.SWARMDECK_DSH_BIN || "dsh",
-        notes: "支持 `dsh --profile headless`；可用 SWARMDECK_DSH_BIN / SWARMDECK_DSH_RESUME_FLAG 覆盖",
-      },
-    ];
-    entries = await Promise.all(
-      specs.map(async (s) => {
-        const probe = await offlineProbeBinary(s.command);
-        return {
-          kind: s.kind,
-          displayName: s.displayName,
-          command: s.command,
-          available: probe.available,
-          resolvedPath: probe.resolvedPath,
-          notes: s.notes,
-        };
-      }),
-    );
+    const detected = await detectAllRunners();
+    entries = detected.map((d) => ({
+      kind: d.kind,
+      displayName: d.displayName,
+      command: d.command,
+      available: d.available,
+      resolvedPath: d.resolvedPath,
+      notes: d.notes,
+    }));
   }
 
   if (asJson) {

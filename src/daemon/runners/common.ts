@@ -1,15 +1,48 @@
 import { execFile, spawn } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { promisify } from "node:util";
 import type { RunnerExecutionContext, RunnerHandle } from "./types.js";
 
 const execFileAsync = promisify(execFile);
 
 /**
- * 跨平台探测本机命令行可执行文件（Windows 使用 where，POSIX 使用 which）
+ * 常见用户级 CLI 安装目录（当 Electron 桌面端未继承完整 PATH 时兜底扫描）
+ */
+function getCommonExtraBinDirs(): string[] {
+  const home = os.homedir();
+  if (process.platform === "win32") {
+    return [
+      process.env.APPDATA ? path.join(process.env.APPDATA, "npm") : "",
+      process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "pnpm") : "",
+      path.join(home, ".local", "bin"),
+      path.join(home, ".bun", "bin"),
+    ].filter(Boolean);
+  }
+  return [
+    path.join(home, ".local", "bin"),
+    path.join(home, ".bun", "bin"),
+    path.join(home, ".npm-global", "bin"),
+    "/opt/homebrew/bin",
+    "/usr/local/bin",
+  ];
+}
+
+/**
+ * 跨平台探测本机命令行可执行文件（支持绝对路径、PATH 探测与常见用户 bin 目录兜底）
  */
 export async function detectCommand(
   binary: string,
 ): Promise<{ available: boolean; command: string; resolvedPath?: string }> {
+  if (path.isAbsolute(binary) || binary.includes(path.sep) || binary.includes("/")) {
+    const resolved = path.resolve(binary);
+    if (fs.existsSync(resolved)) {
+      return { available: true, command: binary, resolvedPath: resolved };
+    }
+    return { available: false, command: binary };
+  }
+
   const probe = process.platform === "win32" ? "where" : "which";
   try {
     const { stdout } = await execFileAsync(probe, [binary], {
@@ -20,10 +53,23 @@ export async function detectCommand(
       .split(/\r?\n/)
       .map((s) => s.trim())
       .find(Boolean);
-    return { available: Boolean(first), command: binary, resolvedPath: first };
+    if (first) {
+      return { available: true, command: binary, resolvedPath: first };
+    }
   } catch {
-    return { available: false, command: binary };
+    // 继续查常见目录
   }
+
+  const exts = process.platform === "win32" ? [".cmd", ".exe", ".bat", ""] : [""];
+  for (const dir of getCommonExtraBinDirs()) {
+    for (const ext of exts) {
+      const candidate = path.join(dir, `${binary}${ext}`);
+      if (fs.existsSync(candidate)) {
+        return { available: true, command: binary, resolvedPath: candidate };
+      }
+    }
+  }
+  return { available: false, command: binary };
 }
 
 export function buildWorkerEnv(ctx: RunnerExecutionContext): NodeJS.ProcessEnv {
@@ -50,16 +96,19 @@ export function spawnCliProcess(opts: {
   cwd: string;
   env: NodeJS.ProcessEnv;
   stdinText?: string;
+  shell?: boolean;
   onStdoutLine: (line: string) => void;
   onStderrLine: (line: string) => void;
   onRawOutput?: (text: string) => void;
 }): RunnerHandle {
   const isWin = process.platform === "win32";
+  // 直接执行 .exe（如 node.exe）时无需 cmd.exe 外壳，可彻底避免 Windows 多行/引号参数转义问题
+  const defaultShell = isWin && !opts.command.toLowerCase().endsWith(".exe");
   const child = spawn(opts.command, opts.args, {
     cwd: opts.cwd,
     env: opts.env,
     windowsHide: true,
-    shell: isWin,
+    shell: opts.shell ?? defaultShell,
     stdio: [opts.stdinText !== undefined ? "pipe" : "ignore", "pipe", "pipe"],
   });
 

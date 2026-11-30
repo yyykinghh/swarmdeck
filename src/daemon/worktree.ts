@@ -54,8 +54,28 @@ export async function prepareWorkspace(opts: {
     return { workspacePath: opts.repoRoot };
   }
 
-  const isGit = await isGitRepository(opts.repoRoot);
-  if (!isGit) {
+  let isGit = await isGitRepository(opts.repoRoot);
+  if (!isGit && opts.mode === "share") {
+    try {
+      // 新建空项目自动初始化 Git 与空提交，确保开箱即可丝滑创建独立 worktree
+      await runGit(["init"], opts.repoRoot);
+      const giPath = path.join(opts.repoRoot, ".gitignore");
+      const giText = fs.existsSync(giPath) ? fs.readFileSync(giPath, "utf8") : "";
+      if (!giText.includes(".swarmdeck")) {
+        fs.appendFileSync(giPath, `${giText && !giText.endsWith("\n") ? "\n" : ""}.swarmdeck/\n`, "utf8");
+      }
+      await runGit(
+        ["-c", "user.name=SwarmDeck", "-c", "user.email=swarmdeck@local", "commit", "--allow-empty", "-m", "chore: init swarmdeck workspace"],
+        opts.repoRoot,
+      );
+      isGit = true;
+    } catch {
+      return {
+        workspacePath: opts.repoRoot,
+        fallbackNote: "当前目录不是 Git 仓库且自动初始化失败，已回退为 inherit 共享工作区。",
+      };
+    }
+  } else if (!isGit) {
     return {
       workspacePath: opts.repoRoot,
       fallbackNote: "当前目录不是 Git 仓库，自动回退为 inherit 共享工作区。",
@@ -72,7 +92,18 @@ export async function prepareWorkspace(opts: {
   }
 
   if (opts.mode === "share") {
-    const head = await getCurrentHead(opts.repoRoot);
+    let head = await getCurrentHead(opts.repoRoot);
+    if (!head) {
+      try {
+        await runGit(
+          ["-c", "user.name=SwarmDeck", "-c", "user.email=swarmdeck@local", "commit", "--allow-empty", "-m", "chore: initial empty commit"],
+          opts.repoRoot,
+        );
+        head = await getCurrentHead(opts.repoRoot);
+      } catch {
+        // ignore
+      }
+    }
     if (!head) {
       return {
         workspacePath: opts.repoRoot,

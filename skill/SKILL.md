@@ -5,147 +5,107 @@ description: Universal multi-agent swarm orchestration via SwarmDeck CLI. Coordi
 
 # SwarmDeck `/swarm` 通用蜂群调度协议
 
-本技能适用于 **ZCode / Claude Code / Codex / DeepSeek Harness**。当用户要求启动多智能体协作（`/swarm`）时，你作为 **Coordinator（总协调者）**，通过 `swarmdeck`（别名 `swd`）命令行驱动本地蜂群引擎。
+本技能适用于 **ZCode / Claude Code / Codex / DeepSeek Harness**。当用户触发 `/swarm` 启动多智能体协作时，你作为 **Coordinator（总协调者）**，通过 `swarmdeck`（别名 `swd`）命令行驱动本地蜂群引擎。
 
 ---
 
-## 1. 首轮冷启动与看板展示（必做）
+## 1. 30 秒极速冷启动（严格按顺序，绝不绕弯！）
 
-1. **初始化 Swarm**（`init` 会自动静默拉起本机单实例 Daemon，无需手动起服务）：
-   ```bash
-   swarmdeck init "<简短任务标题>" --goal "<一句话验收目标>" --json
-   ```
-   - 若未传 `--runner` / `--model`，引擎会自动读取持久化偏好，或自动挑选本机已安装智能体的**便宜（cheap）模型**兜底。
-   - 命令会在当前项目写入 `.swarmdeck/active.json`，后续命令无需重复传 `--swarm`。
-2. **立即向用户展示 `board_url`（及默认便宜模型提醒）**：
-   - 拿到返回的 `board_url` 后，**必须在回复中明确展示给用户**（可点击链接）。
-   - 若返回的 `modelNotice.isDefaultCheap === true`（且用户未指定模型），**必须在开局回复中用一句简洁的话提醒用户**：当前蜂群默认使用便宜模型 `modelNotice.label`（`modelNotice.runner`），随时直接说一句话（如“以后默认用 sonnet”）就能切换并记住。
-   - 提示 **ZCode 用户**：直接在右侧 **Live Browser Preview** 打开该 `board_url`，即可获得原生侧栏级实时看板体验（支持 360px 窄栏自适应、成员日志流、Diff 冲突预警与消息板交互）。
+**重要防呆红线（先看这 3 条，避免白等几分钟）：**
+- **不要**先跑一堆 `doctor` / `model-pref` / `daemon status` 浪费轮次，直接执行第 1 步 `swarmdeck init`（它会自动静默拉起 Daemon、自动识别本机已安装的 ZCode 桌面端内置 `zcode.cjs` / Claude / Codex / DSH、并自动选择便宜模型）。
+- **不要**因为当前目录是空目录或不是 Git 仓库而纠结：引擎会在创建 `--workspace share` 时**自动初始化 Git 与空提交**。
+- **严禁全盘递归搜索可执行文件**：如果真的发生所有 Runner 均不可用，直接把报错告诉用户并结束本轮，绝不扫描磁盘。
+
+### 第 1 步：初始化蜂群（1 条命令）
+```bash
+swarmdeck init "<简短任务标题>" --goal "<一句话验收目标>" --json
+```
+- 命令会自动写入 `.swarmdeck/active.json`，后续命令无需再传 `--swarm`。
+- 从返回 JSON 中提取 `board_url` 与 `modelNotice`。
+
+### 第 2 步：立即派发全部初始成员
+- **多行 Brief 跨平台安全传参（极重要！Windows PowerShell 不支持 `<<'EOF'`）**：
+  - 短任务：直接用单行 `--brief "..."`；
+  - 长任务：**先用你的写文件工具把 Brief 写到 `.swarmdeck/brief-<name>.txt`**，然后传 `--brief-file .swarmdeck/brief-<name>.txt`（Windows / macOS / Linux 100% 无转义报错！）。
+- 示例：
+  ```bash
+  swarmdeck add ui --workspace share --role author --brief-file .swarmdeck/brief-ui.txt --json
+  swarmdeck add logic --workspace share --role author --brief-file .swarmdeck/brief-logic.txt --json
+  swarmdeck add verifier --workspace inherit --role verifier --brief-file .swarmdeck/brief-verifier.txt --json
+  ```
+
+### 第 3 步：先向用户亮出看板链接，再等待进度
+- 拿到 `board_url` 并加完首批成员后，**立刻回复用户**以下 3 点：
+  1. 展示可点击的 `board_url`，并提示 **ZCode 用户**可直接在右侧 **Live Browser Preview** 打开该链接实时围观；
+  2. 若 `modelNotice.isDefaultCheap === true` 且用户未指定模型，**顺嘴用一句话提醒**：当前蜂群默认使用便宜模型 `modelNotice.label`（`modelNotice.runner`），以后想换或永久记住只需直接说一句（如“以后默认用 sonnet”）；
+  3. 简短列出成员分工（谁负责哪些文件、谁做 Verifier）。
 
 ---
 
-## 2. 模型选择与持久化规则（零配置自然语言体验）
+## 2. 自然语言模型偏好与持久化（零配置体验）
 
-- **严禁让用户去手动编辑配置文件或输入精确英文模型 ID**，用户只需用自然语言表达偏好。
+- **严禁让用户手动编辑配置文件或手背英文模型 ID**，用户只需用自然语言说话。
 - **永久记住偏好**（当用户说“以后用某某模型 / 以后默认用某某 / 以后验收用某某”时）：
-  立刻执行以下命令完成模糊匹配并持久化，然后用一句清晰中文回复确认（如“已记住以后默认使用 `claude-sonnet-4-6`（`claude`）”）：
   ```bash
-  swarmdeck model-pref set "<用户描述>" [--role verifier|author|default] [--scope global|project]
+  swarmdeck model-pref set "<用户原话关键词>" [--role default|author|verifier] [--scope global|project] --json
   ```
+  执行后用一句简洁中文向用户确认已匹配并记住的模型。
 - **仅本次临时指定**（当用户说“这次先用某某模型”时）：
-  不修改持久化偏好，直接将 `--model-query "<描述>"` 传给本次 `init` 或 `add`：
-  ```bash
-  swarmdeck init "<标题>" --model-query "codex mini" --json
-  swarmdeck add checker --role verifier --model-query "智谱强力" --stdin <<'EOF'
-  ...
-  EOF
-  ```
-- **未提模型时的自动兜底**：若用户没提模型且 `init` 返回 `modelNotice.isDefaultCheap === true`，开局必须带出一句提醒当前正使用哪个便宜模型，并告知随时一句话即可更换并记住。
-- **重置偏好**：用户说“恢复默认便宜模型”时，执行 `swarmdeck model-pref reset`。
+  不改持久化偏好，直接在本次 `init` 或 `add` 时加 `--model-query "<用户描述>"`。
+- **恢复默认便宜模型**：执行 `swarmdeck model-pref reset`。
 
 ---
 
-## 极速高效协作铁律（Fast Swarm Mode）
+## 3. 极速高效协作铁律（Fast Swarm Mode）
 
-1. **默认极速启动**：`swarmdeck init` 默认即 `--speed fast`；**Author** 默认走低思考（`--effort low`）快速编码，**Verifier** 默认走中等深度（`--effort medium`）精准验货，避免无谓长思考空转。
-2. **契约一次写进公开 Brief**：把共享类型、REST 路径、接口字段一次性写进公开 Brief，让 Author 直接并行开工，杜绝 Worker 之间来回发问乒乓。
-3. **严禁无信息增量的礼貌废话帖**：**绝对禁止**发“收到 / 好的 / 明白 / 开始了”等空消息！每一次 `@mention` 都会唤醒对方消耗一轮思考，只发结论、阻塞或 `[done]` 交付。
-4. **超时与慢思考果断降档**：在 `swarmdeck wait` 输出中看到某成员 `workingDetails` 耗时过久，或收到 `[timeout]` 熔断告警时，立刻用 `swarmdeck model <name> <faster-model> --effort low` 降档提速，或把大任务拆成更小粒度的分片。
-
----
-
-## 2. 核心调度铁律
-
-1. **Coordinator 不干重活**：你不直接大面积改业务代码或跑耗时构建，专注于拆解任务、切分文件所有权、派发成员、更新 `overview`、协调冲突与最终 `merge` 收口。
-2. **严格切分文件/模块所有权**：每个 Author 独占自己的文件或目录，严禁两个 Author 同时修改同一文件。
-3. **对抗式验收（Verifier 配比）**：每 **2~4 个 Author** 配 **1 个只读 Verifier**（`--workspace inherit --role verifier`）。Author 写完后直接 `@verifier [done] ...`，Verifier 检查通过后再向 `@coordinator` 汇报。
-4. **独立工作区模式**：
-   - 写代码/跑构建的 Author：**必须**使用 `--workspace share`（独立 git worktree + 独立分支，互不踩踏）。
-   - 只读调研/验收的 Verifier / Investigator：使用 `--workspace inherit`（共享主工作区只读）。
-5. **用 `#seq` 引用，不复制长报告**：引用历史消息直接写 `#4`、`#12`，节省全体成员上下文 Token。
-6. **`@mention` 是唤醒门铃，不是 CC**：
-   - 只有需要对方下一步行动时才 `@对方`；点对点交接（如 `author -> @verifier`）**不要**顺带 `@coordinator`。
-   - 仅在最终交付、遇到阻塞、或需要 Coordinator 裁决时才 `@coordinator`。
-7. **收尾标记 `[done]`**：成员完成最终交付时，消息中必须包含 `[done]`（如 `@coordinator [done] 完成模块 A 与单测`）。
+1. **默认极速启动**：`swarmdeck init` 默认即为 `--speed fast`；Author 自动配低思考（`--effort low`）快速编码，Verifier 自动配中等深度（`--effort medium`）精准验货。
+2. **契约一次写进公开 Brief**：把共享文件名、函数签名、DOM ID 或接口路径一次性写进 Brief，让多个 Author 零沟通直接并行开写，杜绝 Worker 间问答乒乓。
+3. **严禁无信息增量的礼貌废话帖**：**绝对禁止**发“收到 / 好的 / 明白 / 马上开始”等空消息！每一次 `@mention` 都会唤醒对方消耗一轮推理，只发交付成果、阻塞问题或 `[done]`。
+4. **超时与慢思考果断降档**：在 `swarmdeck wait` 输出中看到某成员 `workingDetails` 耗时过久，或收到 `[timeout]` 熔断告警时，立刻用 `swarmdeck model <name> <faster-model> --effort low` 降档提速，或把大任务拆小。
 
 ---
 
-## 3. 跨工具混编与安全传参
+## 4. 核心调度纪律
 
-### 3.1 跨智能体混编（Heterogeneous Swarm）
-SwarmDeck 支持在同一个蜂群中混编不同 CLI 工具，发挥各自长处：
+1. **Coordinator 不干重活**：你不亲自大面积写业务代码或跑耗时测试，专注于拆解任务、切分文件所有权、派发成员、更新 `overview`、合并 worktree 与收口汇报。
+2. **严格切分文件所有权**：每个 Author 独占自己的文件或目录，严禁两个 Author 修改同一文件。
+3. **对抗式验收（Verifier 配比）**：每 **2~4 个 Author** 配 **1 个只读 Verifier**（`--workspace inherit --role verifier`）。Author 完成后直接 `@verifier [done] ...`，Verifier 检查通过后再 `@coordinator [done] ...`。
+4. **引用 `#seq` 而非粘贴长文**：通知对方复核时直接写 `@verifier 复核 #2 和 #4`，不复制粘贴报告全文。
+5. **`@mention` 是唤醒门铃，不是 CC**：点对点交接（如 `author -> @verifier`）不要顺带 `@coordinator`；仅最终交付或遇阻裁决时 `@coordinator`。
+6. **合并顺序**：验收通过后先 `swarmdeck merge <member>` 合回主工作区，再 `swarmdeck kill <member>` 清理 worktree（`kill` 会永久删除独立 worktree 目录）。
+
+---
+
+## 5. 监控、合流与常用命令速查
+
 ```bash
-# 例：ZCode 写前端，Codex 写后端，Claude 做只读对抗验收，DeepSeek Harness 写文档
-swarmdeck add frontend --runner zcode --workspace share --role author --stdin <<'EOF'
-...
-EOF
-swarmdeck add backend  --runner codex --workspace share --role author --stdin <<'EOF'
-...
-EOF
-swarmdeck add verifier --runner claude --workspace inherit --role verifier --stdin <<'EOF'
-...
-EOF
-```
-> 可随时运行 `swarmdeck doctor` 检测本机四个智能体 CLI 的安装与环境变量状态。
-
-### 3.2 Windows / POSIX 多行 Brief 传参规范
-**严禁**在命令行里用双引号硬拼多行带特殊字符的 `--brief`（Windows PowerShell / cmd 极易转义失败）。请始终优先使用以下两种方式之一：
-- **方式 A（推荐）：`--stdin` 管道传入**
-  ```bash
-  swarmdeck add api --workspace share --role author --stdin <<'EOF'
-  【你的职责】实现 src/api/users.ts ...
-  【独占文件】src/api/users.ts, tests/users.test.ts
-  【完成标准】npm run typecheck 通过，完成后发 @verifier [done] ...
-  EOF
-  ```
-- **方式 B：`--brief-file <path>` 从临时文件读取**（PowerShell 下可用 `@' ... '@ | Set-Content brief.txt` 后传入 `--brief-file brief.txt`）。
-
----
-
-## 4. 常用调度工作流
-
-### 4.1 派发任务与分片并行
-- 单个成员：`swarmdeck add <name> --workspace share --role author --stdin`
-- 批量分片：`swarmdeck add worker --tasks "auth,billing,notify" --workspace share --brief-file task.txt`（自动生成 `worker-1..3`）
-- 上下文分叉：`swarmdeck add helper --fork <existing-member> --workspace share --stdin`
-
-### 4.2 阻塞等待与进度追踪（零轮询浪费）
-不要用 `sleep` 轮询！使用内置长轮询：
-```bash
-# 阻塞等待新消息（默认软超时 45s，不抛错，返回新消息列表）
+# 长轮询等待新消息（软超时 45s 不抛错，同时返回正在工作成员耗时与最新日志）
 swarmdeck wait --since <last_seq> --timeout 45 --json
-```
-定期刷新 `Overview` 进度板（不唤醒任何 Worker，0 Token 消耗）：
-```bash
-swarmdeck overview --summary "阶段1完成：API已就绪；阶段2进行中：前端联调与Verifier验收"
-```
 
-### 4.3 冲突检测、验收合并与清理
-```bash
-# 刷新所有成员 worktree 的 git diff，自动检测跨成员文件冲突
-swarmdeck diff --refresh
+# 查看全局状态与看板链接
+swarmdeck status --json
 
-# 查看单个成员的完整 patch
-swarmdeck diff <member> --patch
+# 0-Token 更新看板 Overview 进度摘要（不唤醒任何 Worker）
+swarmdeck overview --summary "阶段 1 完成：页面与逻辑就绪；阶段 2：Verifier 验收中"
 
-# 验收通过后，合并该成员改动到主工作区
+# 刷新所有 worktree 的 diff 并检测跨成员文件冲突
+swarmdeck diff --refresh --json
+
+# 合并某个 Author 的独立分支回主工作区，然后清理 worktree
 swarmdeck merge <member>
-
-# 永久终止成员并清理其独立 worktree（注意：先 merge 再 kill！）
 swarmdeck kill <member>
-```
 
-### 4.4 配额耗尽或模型切换
-遇到某成员报错或配额不足时，**不要 `kill` 再 `add`**（会丢失上下文），直接原地切换模型或 Runner（保留 `sessionId`）：
-```bash
-swarmdeck model <member> <new-model> [--runner <kind>]
+# 遇报错/配额耗尽时原地热切模型或降思考深度（保留上下文，不要 kill 重建）
+swarmdeck model <member> <new-model> [--runner <kind>] [--effort low|medium|high]
+
+# 排查本机智能体安装状态（仅在启动报错时执行）
+swarmdeck doctor --json
 ```
 
 ---
 
-## 5. Worker 成员行为准则（发给子成员的默认约定）
+## 6. Worker 成员默认约定
 
-1. 你的环境变量中已自动注入 `SWARMDECK_CLI`、`SWARMDECK_SWARM_ID`、`SWARMDECK_MEMBER`、`SWARMDECK_DAEMON_URL`、`SWARMDECK_TOKEN`。
-2. 主动用 `$SWARMDECK_CLI post "..."` 汇报关键进展与最终结果；不要发无意义的 "收到/你好"。
-3. 遇到需要附图说明的界面或报错，用 `$SWARMDECK_CLI attach <path> --caption "..."` 上传到时间线。
-4. 完成任务并自检通过后，用 `$SWARMDECK_CLI post "@verifier [done] <简明结果与变更文件>"`（或无 verifier 时 `@coordinator [done] ...`）结束本轮。
+1. 引擎会自动向 Worker 注入 `SWARMDECK_CLI`、`SWARMDECK_SWARM_ID`、`SWARMDECK_MEMBER`、`SWARMDECK_DAEMON_URL`、`SWARMDECK_TOKEN`。
+2. 直接修改自己独占的文件并做最小聚焦验证，完成后执行 `$SWARMDECK_CLI post "@verifier [done] <简明结果与改动文件>"`（无 verifier 时发 `@coordinator [done] ...`）。
+3. 如需在看板时间线附运行截图，执行 `$SWARMDECK_CLI attach <image-path> --caption "<说明>"`。
