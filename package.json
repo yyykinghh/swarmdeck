@@ -1,0 +1,61 @@
+{
+  "name": "swarmdeck",
+  "version": "0.1.0",
+  "description": "Universal multi-agent swarm engine & mission-control board for ZCode, Claude Code, Codex, and DeepSeek Harness — zero-config Skill + CLI + lazy local daemon.",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yyykinghh/swarmdeck.git"
+  },
+  "homepage": "https://github.com/yyykinghh/swarmdeck#readme",
+  "bugs": {
+    "url": "https://github.com/yyykinghh/swarmdeck/issues"
+  },
+  "keywords": [
+    "ai-agent",
+    "swarm",
+    "multi-agent",
+    "zcode",
+    "claude-code",
+    "codex",
+    "deepseek-harness",
+    "coding-agent",
+    "git-worktree"
+  ],
+  "bin": {
+    "swarmdeck": "./dist/cli.js",
+    "swd": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "skill",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "dev:ui": "vite",
+    "build:ui": "vite build",
+    "build:core": "tsup",
+    "build": "npm run build:ui && npm run build:core",
+    "typecheck": "tsc --noEmit",
+    "test:smoke": "node tests/e2e-smoke.mjs"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.11",
+    "@types/node": "^22.15.30",
+    "@types/react": "^19.1.8",
+    "@types/react-dom": "^19.1.6",
+    "@vitejs/plugin-react": "^4.5.2",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "tailwindcss": "^4.1.11",
+    "tsup": "^8.5.0",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5",
+    "vite-plugin-singlefile": "^2.3.0"
+  }
+}

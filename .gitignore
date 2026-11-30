@@ -1,0 +1,6 @@
+node_modules/
+dist/
+.swarmdeck/
+*.log
+.DS_Store
+Thumbs.db
