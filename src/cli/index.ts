@@ -146,7 +146,8 @@ function resolveSwarmId(flags: Record<string, string | boolean>, cwd = process.c
 function openBrowser(url: string): void {
   const platform = process.platform;
   if (platform === "win32") {
-    const child = spawn("cmd", ["/c", "start", "", url], {
+    // 使用 explorer.exe 直接走 Win32 ShellExecute，避免 cmd /c start 截断 URL 中的 &token= 参数
+    const child = spawn("explorer.exe", [url], {
       detached: true,
       stdio: "ignore",
       windowsHide: true,
@@ -266,7 +267,14 @@ async function cmdInit(args: ParsedArgs): Promise<void> {
   const turnTimeoutSec = getNumberFlag(args.flags, "turn-timeout");
   const goal = getStringFlag(args.flags, "goal") || "";
   const stallTimeoutSec = getNumberFlag(args.flags, "stall-timeout");
-  const shouldOpen = getBoolFlag(args.flags, "open");
+  const explicitlyOpen = getBoolFlag(args.flags, "open");
+  const explicitlyNoOpen = getBoolFlag(args.flags, "no-open");
+  const suppressByEnv =
+    process.env.SWARMDECK_NO_OPEN === "1" ||
+    process.env.CI === "true" ||
+    Boolean(process.env.SWARMDECK_MEMBER);
+  // 默认自动弹出实时看板，除非显式传 --no-open 或处于 CI / 测试静默环境
+  const shouldOpen = explicitlyOpen || (!explicitlyNoOpen && !suppressByEnv);
   const asJson = getBoolFlag(args.flags, "json");
 
   const client = await ensureDaemon(true);
@@ -311,6 +319,7 @@ async function cmdInit(args: ParsedArgs): Promise<void> {
       modelNotice,
       board_url: boardUrl,
       boardUrl,
+      boardOpened: shouldOpen,
       repoRoot: swarm.repoRoot,
       daemonPid: client.pid,
       daemonPort: client.port,

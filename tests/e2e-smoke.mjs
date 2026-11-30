@@ -128,6 +128,7 @@ async function main() {
     ...process.env,
     SWARMDECK_HOME: tempHome,
     SWARMDECK_PORT: "0",
+    SWARMDECK_NO_OPEN: "1",
   };
   delete env.SWARMDECK_DAEMON_URL;
   delete env.SWARMDECK_TOKEN;

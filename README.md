@@ -148,7 +148,7 @@ swarmdeck model-pref reset
 
 ```bash
 # 会话与成员管理
-swarmdeck init "<title>" [--goal <g>] [--speed fast|balanced|deep] [--turn-timeout <sec>] [--open] [--json]
+swarmdeck init "<title>" [--goal <g>] [--speed fast|balanced|deep] [--turn-timeout <sec>] [--no-open] [--json]  # 默认自动弹出看板
 swarmdeck add <name> --workspace share --role author [--effort low|medium|high] --stdin
 swarmdeck add <name> --tasks "api,web,docs" --workspace share --brief-file task.txt
 swarmdeck status [--json]

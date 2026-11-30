@@ -16,11 +16,11 @@ description: Universal multi-agent swarm orchestration via SwarmDeck CLI. Coordi
 - **不要**因为当前目录是空目录或不是 Git 仓库而纠结：引擎会在创建 `--workspace share` 时**自动初始化 Git 与空提交**。
 - **严禁全盘递归搜索可执行文件**：如果真的发生所有 Runner 均不可用，直接把报错告诉用户并结束本轮，绝不扫描磁盘。
 
-### 第 1 步：初始化蜂群（1 条命令）
+### 第 1 步：初始化蜂群（1 条命令，自动弹出实时看板）
 ```bash
 swarmdeck init "<简短任务标题>" --goal "<一句话验收目标>" --json
 ```
-- 命令会自动写入 `.swarmdeck/active.json`，后续命令无需再传 `--swarm`。
+- 命令会自动写入 `.swarmdeck/active.json` 并**默认自动弹出本机实时看板**（无需用户开口要，也绝对不要把“打开看板”当成一个任务去分配！仅在无头服务器/静默脚本下才传 `--no-open`）。
 - 从返回 JSON 中提取 `board_url` 与 `modelNotice`。
 
 ### 第 2 步：立即派发全部初始成员
